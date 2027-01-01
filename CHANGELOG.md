@@ -15,6 +15,13 @@
   * The actor starts if a node is on but its Docker daemon is not running.
   * `reconnect` connects to all the other cameras if a node or a camera fails. The command still fails.
 * Handle cameras that disconnect. `talk` finishes, reporting an error for that camera, instead of waiting forever, and the device is not considered connected any more.
+* Fix `reconnect` failing because of timeouts:
+  * The containers are removed without blocking the actor. Before, the ping to the other nodes could time out, and they were reported as not responding.
+  * Increase the timeout of the requests to the Docker daemons from 3 to 30 seconds. It can be changed with `docker_timeout` in the configuration file.
+* Report when a running container is removed, and remove also other containers that use the same image when it comes from a registry.
+* Nodes that are not in `enabled_nodes` can be used after enabling them.
+* Allow selecting nodes with `--category` if some of them do not have a category.
+* Fix the example of the configuration file and the commands in the documentation.
 
 ### ⚙️ Engineering
 

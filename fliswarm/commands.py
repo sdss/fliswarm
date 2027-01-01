@@ -20,7 +20,7 @@ import click
 from clu.command import Command
 from clu.parsers.click import command_parser
 
-from .node import Node
+from .node import Node, get_full_image
 from .tools import select_nodes
 
 
@@ -96,7 +96,7 @@ async def reconnect(
         # attached to running containers.
         await node.stop_container(
             config["container_name"] + f"-{node.name}",
-            config["image"],
+            get_full_image(config["image"], config["registry"]),
             force=True,
             command=command,
         )
@@ -418,7 +418,7 @@ async def disable(
 @click.argument("nodes_to_enable", metavar="NODES", nargs=-1, type=str)
 @click.option("-a", "--all", is_flag=True, help="Enable all nodes.")
 async def enable(
-    command: Command,
+    command: Command[FLISwarmActor],
     nodes: Dict[str, Node],
     nodes_to_enable: List[str],
     all: bool,
@@ -436,12 +436,7 @@ async def enable(
                 command.warning("Node does not exist.")
                 continue
 
-            nodes[name] = Node(
-                name,
-                config_nodes[name]["host"],
-                daemon_addr=config_nodes[name]["docker-client"],
-                category=config_nodes[name].get("category", None),
-            )
+            command.actor.add_node(name)
 
         nodes[name].enabled = True
 

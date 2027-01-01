@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 from typing import Any, Dict, List, Optional, Tuple, Union, cast
@@ -25,6 +26,20 @@ from .tools import FakeCommand, subprocess_run_async
 
 
 DEFAULT_DOCKER_PORT = 2375
+
+#: Timeout, in seconds, to connect to the Docker daemon. Nodes that are off or hung
+#: must not delay the others.
+CONNECT_TIMEOUT = 3
+
+#: Timeout, in seconds, for the requests to the Docker daemon. Removing or starting a
+#: container often takes several seconds.
+DEFAULT_DOCKER_TIMEOUT = 30
+
+
+def get_full_image(image: str, registry: Optional[str] = None) -> str:
+    """Returns the name of the image including the registry, if there is one."""
+
+    return f"{registry}/{image}" if registry else image
 
 
 class Node:
@@ -43,6 +58,8 @@ class Node:
         ``tcp://node:port`` where ``port`` is the default Docker daemon port.
     registry
         The path to the Docker registry.
+    timeout
+        The timeout, in seconds, for the requests to the Docker daemon.
     """
 
     def __init__(
@@ -52,6 +69,7 @@ class Node:
         category: Optional[str] = None,
         daemon_addr: Optional[str] = None,
         registry: Optional[str] = None,
+        timeout: float = DEFAULT_DOCKER_TIMEOUT,
     ):
         self.name = name
         self.addr = addr
@@ -65,6 +83,12 @@ class Node:
             self.daemon_addr = f"tcp://{addr}:{DEFAULT_DOCKER_PORT}"
 
         self.registry = registry
+        self.timeout = timeout
+
+        # Each node has its own threads, so that slow requests to other nodes do not
+        # delay the ones to this node.
+        self._executor = ThreadPoolExecutor(4, thread_name_prefix=f"node-{name}")
+
         self.client: DockerClient | None = None
 
         self.enabled = True
@@ -72,7 +96,10 @@ class Node:
     async def _run(self, fn, *args, **kwargs):
         """Run in executor."""
 
-        return await self.loop.run_in_executor(None, partial(fn, *args, **kwargs))
+        return await self.loop.run_in_executor(
+            self._executor,
+            partial(fn, *args, **kwargs),
+        )
 
     async def connect(self):
         """Connects to the Docker client on the remote node.
@@ -85,7 +112,11 @@ class Node:
 
         # The client connects to the daemon when it is created.
         try:
-            self.client = await self._run(DockerClient, self.daemon_addr, timeout=3)
+            client = await self._run(
+                DockerClient,
+                self.daemon_addr,
+                timeout=CONNECT_TIMEOUT,
+            )
         except (
             docker.errors.DockerException,
             requests.exceptions.RequestException,
@@ -93,6 +124,9 @@ class Node:
             raise ConnectionError(
                 f"The Docker daemon on node {self.addr} is not responding."
             ) from err
+
+        client.api.timeout = self.timeout
+        self.client = client
 
     async def client_alive(self) -> bool:
         """Checks whether the Docker client is connected and pinging."""
@@ -158,10 +192,7 @@ class Node:
 
         assert self.client, "Client is not connected."
 
-        volumes: List[Any] = await self.loop.run_in_executor(
-            None,
-            self.client.volumes.list,
-        )
+        volumes: List[Any] = await self._run(self.client.volumes.list)
 
         for vol in volumes:
             if vol.name == name:
@@ -270,12 +301,11 @@ class Node:
         Parameters
         ----------
         name
-            The name to assign to the container.
+            The name of the container.
         image
-            The image to run.
+            The image of the container, including the registry.
         force
-            If `True`, removes any stopped containers of the same name or
-            with the same image as ancestor.
+            If `True`, removes also any other container that uses the image.
         command
             A command to which output messages.
         """
@@ -284,48 +314,38 @@ class Node:
 
         command = command or FakeCommand()
 
-        base_image = image.split(":")[0]
-
-        # Silently remove any exited containers that match the name or image
-        # TODO: In the future we may want to restart them instead.
-        exited_containers = await self._run(
+        # TODO: In the future we may want to restart the exited containers instead.
+        containers = await self._run(
             self.client.containers.list,
             all=True,
             filters={"name": name},
         )
-        exited_containers = cast(List[Container], exited_containers)
 
-        if len(exited_containers) > 0:
-            list(map(lambda c: c.remove(v=False, force=True), exited_containers))
+        for container in cast(List[Container], containers):
+            # Silently remove the containers that have exited.
+            is_running = container.status == "running"
+            if is_running:
+                command.warning(text=f"{self.name}: removing running container {name}.")
+
+            await self._run(container.remove, v=False, force=True)
+
+            if is_running:
+                command.debug(container=[self.name, "NA"])
 
         if force:
             ancestors = await self._run(
                 self.client.containers.list,
                 all=True,
-                filters={"ancestor": base_image},
+                filters={"ancestor": image},
             )
-            ancestors = cast(List[Container], ancestors)
 
-            for container in ancestors:
+            for container in cast(List[Container], ancestors):
                 command.warning(
                     text=f"{self.name}: removing container "
                     f"({container.name}, {container.short_id}) "
-                    f"that uses image {base_image}."
+                    f"that uses image {image}."
                 )
-                container.remove(v=False, force=True)
-
-        name_containers = await self._run(
-            self.client.containers.list,
-            all=True,
-            filters={"name": name, "status": "running"},
-        )
-        name_containers = cast(List[Container], name_containers)
-
-        if len(name_containers) > 0:
-            container = name_containers[0]
-            command.warning(text=f"{self.name}: removing running container {name}.")
-            container.remove(v=False, force=True)
-            command.debug(container=[self.name, "NA"])
+                await self._run(container.remove, v=False, force=True)
 
     async def run_container(
         self,
@@ -401,10 +421,9 @@ class Node:
             command.debug(text=f"{self.name}: container already running.")
             return True
 
-        await self.stop_container(name, image, force=force, command=command)
+        image = get_full_image(image, registry)
 
-        if registry:
-            image = registry + "/" + image
+        await self.stop_container(name, image, force=force, command=command)
 
         if isinstance(ports, (list, tuple)):
             ports = {f"{port}/tcp": ("0.0.0.0", port) for port in ports}

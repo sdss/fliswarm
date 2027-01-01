@@ -15,7 +15,7 @@ from clu.legacy import LegacyActor
 from . import __version__
 from .commands import command_parser
 from .device import FlicameraDevice
-from .node import Node
+from .node import DEFAULT_DOCKER_TIMEOUT, Node
 
 
 __all__ = ["FLISwarmActor"]
@@ -44,20 +44,32 @@ class FLISwarmActor(LegacyActor):
 
         self.timed_commands.add_command("status", delay=300)
 
+    def add_node(self, name: str) -> Node:
+        """Adds a node in the configuration and its device, without connecting them."""
+
+        nconfig = self.config["nodes"][self.observatory][name]
+
+        node = Node(
+            name,
+            nconfig["host"],
+            daemon_addr=nconfig["docker-client"],
+            category=nconfig.get("category", None),
+            timeout=self.config.get("docker_timeout", DEFAULT_DOCKER_TIMEOUT),
+        )
+
+        self.nodes[name] = node
+        self.flicameras[name] = FlicameraDevice(name, node.addr, nconfig["port"], self)
+
+        return node
+
     async def connect_nodes(self):
         """Connects to the nodes."""
 
-        nconfig = self.config["nodes"][self.observatory]
+        self.nodes = {}
+        self.flicameras = {}
 
-        self.nodes = {
-            name: Node(
-                name,
-                nconfig[name]["host"],
-                daemon_addr=nconfig[name]["docker-client"],
-                category=nconfig[name].get("category", None),
-            )
-            for name in self.config["enabled_nodes"][self.observatory]
-        }
+        for name in self.config["enabled_nodes"][self.observatory]:
+            self.add_node(name)
 
         for node in self.nodes.values():
             try:
@@ -77,13 +89,6 @@ class FLISwarmActor(LegacyActor):
         await self.connect_nodes()
 
         for node in self.nodes.values():
-            self.flicameras[node.name] = FlicameraDevice(
-                node.name,
-                node.addr,
-                self.config["nodes"][self.observatory][node.name]["port"],
-                self,
-            )
-
             if await node.is_container_running(self.get_container_name(node)):
                 try:
                     await self.flicameras[node.name].start()

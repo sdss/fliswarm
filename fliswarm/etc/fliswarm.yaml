@@ -14,6 +14,10 @@ container_name: flicamera
 
 ping_timeout: 0.6
 
+# Timeout in seconds for the requests to the Docker daemons, for example to remove a
+# container. It does not include the time to pull an image.
+docker_timeout: 30
+
 reboot_command: sudo reboot
 
 enabled_nodes:

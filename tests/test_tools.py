@@ -16,8 +16,6 @@ import pytest
 
 from fliswarm.tools import FakeCommand, IDPool, select_nodes, subprocess_run_async
 
-from .markers import bug
-
 
 @dataclass(frozen=True)
 class SimpleNode:
@@ -58,7 +56,6 @@ def test_select_nodes(
     assert {node.name for node in selected} == expected
 
 
-@bug("selecting a category fails if a node does not have one")
 def test_select_nodes_without_category():
     nodes = {**NODES, "other": SimpleNode(name="other", category=None)}
 

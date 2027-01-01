@@ -17,7 +17,6 @@ import pytest
 from fliswarm.node import Node
 
 from .helpers import at_both, at_lco
-from .markers import bug
 from .simulation import IMAGE
 
 
@@ -59,6 +58,9 @@ async def test_connect(node: Node, observatory: SimulatedObservatory):
     assert node.daemon_addr == "tcp://sdss-gfa1:2375"
     assert observatory.docker_clients == [("tcp://sdss-gfa1:2375", {"timeout": 3})]
     assert await node.connected()
+
+    # After connecting, the requests can take longer.
+    assert node.client and node.client.api.timeout == 30
 
 
 async def test_connect_off(remote: SimulatedNode):
@@ -286,11 +288,10 @@ async def test_stop_container_ancestor(
     assert remote.docker.containers == []
     assert texts(command, "warning") == [
         f"gfa1: removing container (old-name, {container.short_id}) "
-        "that uses image sdss/flicamera."
+        "that uses image sdss/flicamera:latest."
     ]
 
 
-@bug("containers of the same image are not removed if the image is from a registry")
 async def test_run_container_ancestor_registry(node: Node, remote: SimulatedNode):
     """Another container with the image would keep the camera in use."""
 
@@ -307,7 +308,6 @@ async def test_run_container_ancestor_registry(node: Node, remote: SimulatedNode
     assert names == ["flicamera-gfa1"]
 
 
-@bug("removing a container that is running is not reported")
 async def test_stop_container_running(
     node: Node,
     remote: SimulatedNode,
@@ -321,7 +321,6 @@ async def test_stop_container_running(
     command.debug.assert_called_once_with(container=["gfa1", "NA"])
 
 
-@bug("the containers are removed in the event loop, which blocks the actor")
 async def test_docker_does_not_block(node: Node, remote: SimulatedNode):
     remote.docker.add_container("flicamera-gfa1")
     remote.docker.add_container("old-name", image="image:latest")

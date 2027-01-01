@@ -18,7 +18,6 @@ import pytest
 from clu.testing import setup_test_actor
 
 from .helpers import at_both, at_lco, get, get_codes, send
-from .markers import bug
 from .simulation import IMAGE
 
 
@@ -213,7 +212,6 @@ async def test_enable_new_node(actor: MockedActor):
     assert node.daemon_addr == "tcp://sdss-fvc:2375"
 
 
-@bug("nodes that are not in enabled_nodes do not have a device when enabled")
 @pytest.mark.parametrize("command_string", ["reconnect -n fvc", "talk -n fvc status"])
 async def test_use_new_node(actor: MockedActor, command_string: str):
     actor.nodes.pop("fvc")
@@ -297,6 +295,49 @@ async def test_reconnect_all(actor: MockedActor, observatory: SimulatedObservato
 
     changed = [name for name in NAMES if observatory[name].docker.log]
     assert changed == [name for name in NAMES if name != "gfa3"]
+
+
+async def test_reconnect_slow(actor: MockedActor, observatory: SimulatedObservatory):
+    """Removing the containers is slow, but it is done at the same time in all nodes.
+
+    If it blocked the event loop the ping to the other nodes would time out, and they
+    would be reported as not responding.
+
+    """
+
+    for name in NAMES:
+        observatory[name].docker.removal_time = 10
+
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    command = await send(actor, "reconnect --force")
+
+    assert command.status.did_succeed
+    assert all(device.is_connected() for device in actor.flicameras.values())
+    assert loop.time() - start == pytest.approx(15, abs=1)
+
+
+async def test_reconnect_docker_timeout(
+    new_actor: Any,
+    observatory: SimulatedObservatory,
+):
+    """The timeout is in the configuration file and affects only the slow node."""
+
+    new_actor.config["docker_timeout"] = 20
+    new_actor.timed_commands.clear()
+    for name in ["gfa1", "gfa2"]:
+        observatory[name].docker.add_container(f"flicamera-{name}")
+    await new_actor.start()
+
+    observatory["gfa1"].docker.removal_time = 21
+    observatory["gfa2"].docker.removal_time = 19
+
+    actor: MockedActor = await setup_test_actor(new_actor)
+    command = await send(actor, "reconnect -n gfa1,gfa2")
+
+    assert command.status.did_fail
+    assert get(actor, "error")[0] == '"gfa1: failed to reconnect: Read timed out."'
+    assert actor.flicameras["gfa2"].is_connected()
 
 
 async def test_reconnect_recovers(

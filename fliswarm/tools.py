@@ -50,7 +50,13 @@ def select_nodes(
         valid_nodes |= set([node for node in node_values if node.name in names])
 
     if category:
-        valid_nodes |= set([node for node in node_values if node.category in category])
+        valid_nodes |= set(
+            [
+                node
+                for node in node_values
+                if node.category and node.category in category
+            ]
+        )
 
     if not names and not category:
         valid_nodes |= set(node_values)

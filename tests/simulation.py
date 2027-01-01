@@ -70,6 +70,17 @@ class SimulatedLoop(asyncio.SelectorEventLoop):
         #: Whether the code that is running was sent to an executor.
         self.in_executor = False
 
+        #: Time that the function that is running takes.
+        self.duration = 0.0
+
+    def block(self, seconds: float):
+        """Simulates that a blocking function takes some time."""
+
+        if self.in_executor:
+            self.duration += seconds
+        else:
+            self._selector.now += seconds
+
     def time(self):
         return self._selector.now
 
@@ -83,9 +94,10 @@ class SimulatedLoop(asyncio.SelectorEventLoop):
         future = self.create_future()
         delay = 0.0
 
+        self.duration = 0.0
         self.in_executor = True
         try:
-            result, error = func(*args), None
+            result, error, delay = func(*args), None, self.duration
         except Delayed as delayed:
             result, error, delay = None, delayed.error, delayed.delay
         except Exception as err:
@@ -133,6 +145,15 @@ class SimulatedContainer:
         if self.status == "running" and not force:
             raise APIError("Cannot remove a running container.")
 
+        # If it takes too long the client gives up, but the daemon continues.
+        loop = asyncio.get_running_loop()
+        assert isinstance(loop, SimulatedLoop)
+
+        timeout = self.daemon.timeout
+        if self.daemon.removal_time > timeout:
+            raise Delayed(requests.exceptions.ReadTimeout("Read timed out."), timeout)
+        loop.block(self.daemon.removal_time)
+
         self.daemon.containers.remove(self)
         self.daemon.log.append(f"remove container {self.name}")
 
@@ -163,6 +184,12 @@ class SimulatedDaemon:
 
         #: ``up``, ``down``, or ``hung`` (accepts connections but does not reply).
         self.state = "up"
+
+        #: Time, in seconds, that it takes to remove a container.
+        self.removal_time = 0.0
+
+        #: Timeout of the client that is connected.
+        self.timeout: float = 3
 
         #: If `True`, the containers stop immediately after starting.
         self.containers_crash = False
@@ -207,12 +234,28 @@ class SimulatedDaemon:
         return volume
 
 
+class SimulatedAPIClient:
+    """The low-level client, which has the timeout of the requests."""
+
+    def __init__(self, daemon: SimulatedDaemon):
+        self.daemon = daemon
+
+    @property
+    def timeout(self):
+        return self.daemon.timeout
+
+    @timeout.setter
+    def timeout(self, value: float):
+        self.daemon.timeout = value
+
+
 class SimulatedDockerClient:
     """Replaces ``docker.DockerClient``, with only what `fliswarm` uses."""
 
     def __init__(self, daemon: SimulatedDaemon):
         self.daemon = daemon
         self.n_closed = 0
+        self.api = SimulatedAPIClient(daemon)
 
         # The real client requests the version of the API when it is created.
         try:
