@@ -66,7 +66,7 @@ async def actor(obj):
         config["enabled_nodes"][observatory] = obj["nodes"]
 
     actor = await FLISwarmActor.from_config(config).start()
-    await actor.run_forever()  # type: ignore
+    await actor.run_forever()
 
 
 def main():

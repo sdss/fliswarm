@@ -104,7 +104,7 @@ async def actor():
     _actor.timed_commands.pop()
     await _actor.start()
 
-    _actor = await setup_test_actor(_actor)  # type: ignore
+    _actor = await setup_test_actor(_actor)
 
     yield _actor
 
