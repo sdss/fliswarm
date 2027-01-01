@@ -1870,7 +1870,7 @@ wheels = [
 
 [[package]]
 name = "sdss-fliswarm"
-version = "0.8.0"
+version = "0.8.1a1"
 source = { editable = "." }
 default-groups = ["dev", "test"]
 dependencies = [
