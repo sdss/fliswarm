@@ -6,6 +6,12 @@
 
 * [#5](https://github.com/sdss/fliswarm/pull/5): Require Python 3.12 or later.
 
+### 🔧 Fixed
+
+* Fix the `reboot` command:
+  * `reboot --hard` uses the current `jaeger` commands, and switches the computers of `gfa6` and the FVC instead of their cameras. Configuration files outside the package need the same changes in the `power` sections.
+  * `reboot` always finishes, does not report an error when the SSH command succeeds, and uses `reboot_command` from the configuration file.
+
 ### ⚙️ Engineering
 
 * [#5](https://github.com/sdss/fliswarm/pull/5): Prepare the repository for AI-assisted development.

@@ -167,6 +167,33 @@ async def reconnect(
     command.finish()
 
 
+def get_power_command(
+    config: dict[str, Any],
+    observatory: str,
+    name: str,
+    mode: str,
+) -> tuple[str, str]:
+    """Returns the actor and the command that power a node ``on`` or ``off``.
+
+    Raises a `ValueError` if the node does not have a device and uses the default
+    commands. Without a device ``jaeger power off`` powers off the whole FPS.
+
+    """
+
+    node_config = config["nodes"][observatory][name].get("power", {})
+    power_config = {**config["power"], **node_config}
+
+    power_command = power_config["command"]["power" + mode]
+    device = power_config.get("device", name)
+
+    if device:
+        power_command = f"{power_command} {device}"
+    elif "command" not in node_config:
+        raise ValueError(f"{name}: the power device is not defined.")
+
+    return power_config["actor"], power_command
+
+
 @command_parser.command()
 @click.option(
     "--names",
@@ -205,6 +232,7 @@ async def reboot(
 
     if not hard:
         cmds = []
+        reboot_command = config.get("reboot_command", "sudo reboot")
         for node in c_nodes:
             if node.client:
                 node.client.close()
@@ -213,7 +241,7 @@ async def reboot(
             host = config["nodes"][observatory][node.name]["host"]
             cmds.append(
                 await asyncio.create_subprocess_shell(
-                    f"ssh {user}@{host} sudo reboot",
+                    f"ssh {user}@{host} {reboot_command}",
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )
@@ -221,11 +249,23 @@ async def reboot(
         await asyncio.gather(*[cmd.communicate() for cmd in cmds])
         for ii, cmd in enumerate(cmds):
             node = c_nodes[ii]
-            if cmd.returncode and cmd.returncode in [0, 255]:
+            # SSH returns 255 if the node closes the connection while rebooting.
+            if cmd.returncode in [0, 255]:
                 command.info(f"Restarting {node.addr}.")
             else:
                 command.error(f"Failed rebooting {node.addr}.")
     else:
+        # Check all the commands before changing anything.
+        try:
+            power_commands = {
+                (node.name, mode): get_power_command(
+                    config, observatory, node.name, mode
+                )
+                for node in c_nodes
+                for mode in ["off", "on"]
+            }
+        except ValueError as err:
+            return command.fail(error=str(err))
 
         async def execute(mode):
             assert command.actor
@@ -233,17 +273,8 @@ async def reboot(
             for node in c_nodes:
                 if mode == "off" and node.client:
                     node.client.close()
-                power_config = config["power"].copy()
-                power_config.update(
-                    config["nodes"][observatory][node.name].get("power", {})
-                )
                 jobs.append(
-                    command.actor.send_command(
-                        power_config["actor"],
-                        power_config["command"]["power" + mode]
-                        + " "
-                        + power_config.get("device", node.name),
-                    )
+                    command.actor.send_command(*power_commands[(node.name, mode)])
                 )
             command.info(f"Powering {mode} computers.")
             cmds = await asyncio.gather(*jobs)
@@ -270,8 +301,10 @@ async def reboot(
         ).parse()
     )
 
-    # Do not finish the command because the child "status" will do that, but see
-    # sdss/clu#77.
+    # The child command does not finish this one (see sdss/clu#77). If power cycling
+    # failed, the command is already done.
+    if not command.status.is_done:
+        command.finish()
 
 
 @command_parser.command()

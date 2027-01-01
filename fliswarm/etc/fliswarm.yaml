@@ -81,7 +81,7 @@ nodes:
       docker-gid: 3005
       category: gfa
       power:
-        device: gfa6
+        device: nuc6
     fvc:
       user: sdss
       host: sdss-fvc
@@ -91,7 +91,10 @@ nodes:
       docker-gid: 3005
       category: fvc
       power:
-        device: fvc
+        device: null
+        command:
+          poweron: fvc nuc on
+          poweroff: fvc nuc off
   LCO:
     gfa1:
       user: sdss
@@ -140,7 +143,7 @@ nodes:
       docker-client: tcp://sdss-gfa6:2375
       category: gfa
       power:
-        device: gfa6
+        device: nuc6
     fvc:
       user: sdss
       host: sdss-fvc
@@ -148,13 +151,19 @@ nodes:
       docker-client: tcp://sdss-fvc:2375
       category: fvc
       power:
-        device: fvc
+        device: null
+        command:
+          poweron: fvc nuc on
+          poweroff: fvc nuc off
 
+# Commands to power cycle the nodes. The name of the device is added at the end. A node
+# can override any of these values in its own power section. If its commands do not need
+# a device, set it to null.
 power:
   actor: jaeger
   command:
-    poweron: ieb switch --on
-    poweroff: ieb switch --off
+    poweron: power on
+    poweroff: power off
 
 volumes:
   home:

@@ -476,7 +476,6 @@ async def test_reboot_fails(actor: MockedActor, observatory: SimulatedObservator
     assert get(actor, "error") == ['"Failed rebooting sdss-gfa1."']
 
 
-@bug("reboot reports a failure if the SSH command succeeds")
 async def test_reboot_succeeds(actor: MockedActor, observatory: SimulatedObservatory):
     observatory["gfa1"].ssh_returncode = 0
     actor.invoke_mock_command("reboot -n gfa1")
@@ -486,14 +485,12 @@ async def test_reboot_succeeds(actor: MockedActor, observatory: SimulatedObserva
     assert get(actor, "text") == ['"Restarting sdss-gfa1."']
 
 
-@bug("the reboot command never finishes")
 @pytest.mark.parametrize("options", ["", "--hard"])
 async def test_reboot_finishes(actor: MockedActor, options: str):
     command = await send(actor, f"reboot -n gfa1 {options}")
     assert command.status.did_succeed
 
 
-@bug("reboot ignores reboot_command in the configuration file")
 async def test_reboot_command(actor: MockedActor, observatory: SimulatedObservatory):
     actor.config["reboot_command"] = "sudo shutdown -r now"
     actor.invoke_mock_command("reboot -n gfa1")
@@ -531,35 +528,51 @@ async def test_reboot_hard(actor: MockedActor, observatory: SimulatedObservatory
     assert observatory.shell[0].startswith("ping")
 
 
-@bug("reboot --hard sends a command that was removed in jaeger 0.13.0")
 @at_both
+@pytest.mark.parametrize("name", NAMES)
 async def test_reboot_hard_jaeger(
-    actor: MockedActor,
-    observatory: SimulatedObservatory,
-):
-    actor.invoke_mock_command("reboot --hard -n gfa1")
-    await asyncio.sleep(60)
-
-    sent = [command.lower() for command in observatory.tron.sent]
-    assert sent == ["jaeger power off nuc1", "jaeger power on nuc1"]
-
-
-@bug("reboot --hard switches the camera instead of the computer")
-@at_both
-@pytest.mark.parametrize("name", ["gfa6", "fvc"])
-async def test_reboot_hard_device(
     actor: MockedActor,
     observatory: SimulatedObservatory,
     name: str,
 ):
-    """In ``jaeger`` the relays of the cameras are ``GFA<n>`` and ``FVC``."""
+    """Switches the computers. ``GFA<n>`` and ``FVC`` are the cameras in ``jaeger``."""
 
-    actor.invoke_mock_command(f"reboot --hard -n {name}")
-    await asyncio.sleep(60)
+    command = await send(actor, f"reboot --hard -n {name}")
+    assert command.status.did_succeed
 
-    devices = {command.split()[-1].lower() for command in observatory.tron.sent}
-    assert len(devices) == 1
-    assert name not in devices
+    if name == "fvc":
+        expected = ["jaeger fvc nuc off", "jaeger fvc nuc on"]
+    else:
+        nuc = name.replace("gfa", "nuc")
+        expected = [f"jaeger power off {nuc}", f"jaeger power on {nuc}"]
+
+    assert observatory.tron.sent == expected
+
+
+async def test_reboot_hard_no_device(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+):
+    """Without a device ``jaeger power off`` would power off the whole FPS."""
+
+    actor.config["nodes"]["APO"]["gfa2"]["power"]["device"] = None
+    command = await send(actor, "reboot --hard -n gfa1,gfa2")
+
+    assert command.status.did_fail
+    assert get(actor, "error") == ['"gfa2: the power device is not defined."']
+    assert observatory.tron.sent == []
+
+
+async def test_reboot_hard_default_device(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+):
+    """By default the device is the name of the node."""
+
+    del actor.config["nodes"]["APO"]["gfa1"]["power"]
+    await send(actor, "reboot --hard -n gfa1")
+
+    assert observatory.tron.sent == ["jaeger power off gfa1", "jaeger power on gfa1"]
 
 
 async def test_reboot_hard_fails(
