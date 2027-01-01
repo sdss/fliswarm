@@ -24,7 +24,7 @@ To run the ``fliswarm`` actor as a daemon ::
 
 where ``config`` is a configuration file for ``fliswarm``. If a configuration file is not provided, the `internal configuration <https://github.com/sdss/fliswarm/blob/main/fliswarm/etc/fliswarm.yaml>`__ will be used. The actor can be stopped with ::
 
-  $ fliswam stop
+  $ fliswarm stop
 
 It's also possible to run the actor in non-detached mode with ::
 
@@ -32,7 +32,7 @@ It's also possible to run the actor in non-detached mode with ::
 
 To save the output of the process to a logfile you can do ::
 
-  $ fliswarm start --log <filename>
+  $ fliswarm start --log-file <filename>
 
 The actor can also be run by doing ::
 
@@ -113,38 +113,75 @@ A valid configuration file, in YAML format, looks like
   registry: sdss-hub:5000
 
   # Image and tag name
-  image: sdss5/flicamera:latest
+  image: sdss/flicamera:latest
 
   # The prefix of the container name. The final name will be
   # flicamera-gfa1, flicamera-gfa2, ...
   container_name: flicamera
 
   # Timeout for the ping command to check if the node is alive
-  ping_timeout: 0.1
+  ping_timeout: 0.6
 
-  # What of the below nodes are enabled
-  enabled_nodes: [gfa1, gfa2, fvc]
+  # Timeout for the requests to the Docker daemons, in seconds
+  docker_timeout: 30
 
-  # A dictionary of nodes:
+  # Command to reboot a node, which is run through SSH
+  reboot_command: sudo reboot
+
+  # Which of the nodes below are enabled at each observatory
+  enabled_nodes:
+      APO: [gfa1, fvc]
+      LCO: [gfa1]
+
+  # A dictionary of nodes for each observatory. The observatory is selected with
+  # the environment variable $OBSERVATORY.
+  # user: The user to connect to the node with SSH.
   # host: The hostname or IP of the node.
+  # port: The port of the flicamera actor.
   # docker-client: The address to the Docker daemon running on the node.
+  # docker-uid, docker-gid: User and group that run the container (optional).
   # category: A string to group similar groups of flicamera instances.
+  # power: Overrides values of the general power section for this node.
   nodes:
-      gfa1:
-          host: sdss-gfa1
-          port: 19995
-          docker-client: tcp://sdss-gfa1:2375
-          category: gfa
-      gfa2:
-          host: sdss-gfa2
-          port: 19995
-          docker-client: tcp://sdss-gfa2:2375
-          category: gfa
-      fvc:
-          host: sdss-fvc
-          port: 19995
-          docker-client: tcp://sdss-fvc:2375
-          category: fvc
+      APO:
+          gfa1:
+              user: sdss
+              host: sdss-gfa1
+              port: 19995
+              docker-client: tcp://sdss-gfa1:2375
+              docker-uid: 2005
+              docker-gid: 3005
+              category: gfa
+              power:
+                  device: nuc1
+          fvc:
+              user: sdss
+              host: sdss-fvc
+              port: 19995
+              docker-client: tcp://sdss-fvc:2375
+              category: fvc
+              power:
+                  device: null
+                  command:
+                      poweron: fvc nuc on
+                      poweroff: fvc nuc off
+      LCO:
+          gfa1:
+              user: sdss
+              host: sdss-gfa1
+              port: 19995
+              docker-client: tcp://sdss-gfa1:2375
+              category: gfa
+              power:
+                  device: nuc1
+
+  # Actor and commands used to power cycle the nodes. The device of the node is
+  # added at the end of the command, unless it is null.
+  power:
+      actor: jaeger
+      command:
+          poweron: power on
+          poweroff: power off
 
   # List of volumes that will be mounted in the container. The syntax is the
   # same as for the Docker --mount option.
