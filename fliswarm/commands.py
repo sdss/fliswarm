@@ -58,7 +58,7 @@ async def status(command: Command, nodes: Dict[str, Node]):
     "--force",
     "-f",
     is_flag=True,
-    help="Stops and restarts services even if they are running.",
+    help="Recreates also the volumes. The containers are always recreated.",
 )
 async def reconnect(
     command: Command,
@@ -67,7 +67,7 @@ async def reconnect(
     category: str,
     force: bool,
 ):
-    """Recreates volumes and restarts the Docker containers."""
+    """Recreates the Docker containers and reconnects the cameras."""
 
     assert command.actor
     config = command.actor.config
@@ -132,6 +132,8 @@ async def reconnect(
         )
 
     c_nodes = select_nodes(nodes, category, names)
+    if len(c_nodes) == 0:
+        return command.fail(error="No enabled nodes match the selection.")
 
     # Drop the device before doing anything with the containers, or we'll
     # get weird hangups.
@@ -156,7 +158,7 @@ async def reconnect(
 
     failed = len(reconnected) < len(c_nodes)
 
-    if len(reconnected) > 0 or not failed:
+    if len(reconnected) > 0:
         command.info(text="Waiting 5 seconds before reconnecting the devices ...")
         await asyncio.sleep(5)
 
@@ -164,6 +166,7 @@ async def reconnect(
         container_name = config["container_name"] + f"-{node.name}"
         if not (await node.is_container_running(container_name)):
             command.error(error=f"{node.name}: container is not running")
+            failed = True
             continue
 
         device = command.actor.flicameras[node.name]
@@ -180,6 +183,7 @@ async def reconnect(
             command.debug(text=f"{node.name}: reconnected to device on port {port}.")
         else:
             command.warning(text=f"{node.name}: failed to connect to device.")
+            failed = True
 
     if failed:
         return command.fail(error="Failed to reconnect one or more nodes.")
@@ -250,6 +254,8 @@ async def reboot(
 
     c_nodes = list(select_nodes(nodes, category, names))
 
+    power_cycling_failed = False
+
     if not hard:
         cmds = []
         reboot_command = config.get("reboot_command", "sudo reboot")
@@ -287,7 +293,9 @@ async def reboot(
         except ValueError as err:
             return command.fail(error=str(err))
 
-        async def execute(mode):
+        async def execute(mode) -> bool:
+            """Powers the nodes on or off. Returns `False` if any of them failed."""
+
             assert command.actor
             jobs = []
             for node in c_nodes:
@@ -298,16 +306,21 @@ async def reboot(
                 )
             command.info(f"Powering {mode} computers.")
             cmds = await asyncio.gather(*jobs)
-            if any([cmd.status.did_fail for cmd in cmds]):
-                return command.fail(
-                    error="Failed commanding power cycling. "
-                    "You will need to fix this problem manually."
-                )
+            failed = [
+                node.name for node, cmd in zip(c_nodes, cmds) if cmd.status.did_fail
+            ]
+            if len(failed) > 0:
+                command.error(error=f"Failed powering {mode} {', '.join(failed)}.")
 
-        # Run on and off commands.
-        await execute("off")
+            return len(failed) == 0
+
+        # Power on all the nodes even if some could not be powered off. Otherwise the
+        # ones that were powered off would stay like that.
+        off_succeeded = await execute("off")
         await asyncio.sleep(3)
-        await execute("on")
+        on_succeeded = await execute("on")
+
+        power_cycling_failed = not (off_succeeded and on_succeeded)
 
     await asyncio.sleep(5)
 
@@ -321,10 +334,14 @@ async def reboot(
         ).parse()
     )
 
-    # The child command does not finish this one (see sdss/clu#77). If power cycling
-    # failed, the command is already done.
-    if not command.status.is_done:
-        command.finish()
+    if power_cycling_failed:
+        return command.fail(
+            error="Failed commanding power cycling. "
+            "You will need to fix this problem manually."
+        )
+
+    # The child command does not finish this one (see sdss/clu#77).
+    command.finish()
 
 
 @command_parser.command()
@@ -348,7 +365,10 @@ async def talk(
     names: str,
     category: str,
 ):
-    """Sends a command to selected or all cameras."""
+    """Sends a command to selected or all cameras.
+
+    Fails only if the command does not succeed in any of the cameras.
+    """
 
     assert command.actor
 
@@ -371,11 +391,14 @@ async def talk(
     for name in connected_nodes:
         dev_commands.append(flicameras[name].send_message(command, camera_command))
 
+    any_succeeded = False
+
     results = await asyncio.gather(*dev_commands, return_exceptions=True)
     for ii, result in enumerate(results):
-        if isinstance(result, Exception):
+        if isinstance(result, BaseException):
             command.error(f"Failed sending command to {connected_nodes[ii]}: {result}")
-            continue
+        elif result.status.did_succeed:
+            any_succeeded = True
 
     # Check if the device commands returned "filename" keywords. If so,
     # bundle them in a single keyword list that indicates all the filenames
@@ -387,6 +410,11 @@ async def talk(
 
     if len(filenames) > 0:
         command.info(filename_bundle=filenames)
+
+    # If only some of the cameras fail, the command must succeed. Otherwise cherno
+    # would stop guiding instead of using the other cameras.
+    if not any_succeeded:
+        return command.fail(error="The command did not succeed in any camera.")
 
     command.finish()
 

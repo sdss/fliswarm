@@ -108,11 +108,45 @@ async def test_status_docker_not_available(
 
 
 async def test_status_no_client(actor: MockedActor, only_gfa1: None):
+    """The computer is on, but it was off when the actor started."""
+
     actor.nodes["gfa1"].client = None
     await send(actor, "status")
 
-    assert get(actor, "text") == ['"Node sdss-gfa1 has no client."']
-    assert get(actor, "node") == []
+    assert get(actor, "text") == ['"Docker client on node sdss-gfa1 is not connected."']
+    assert get(actor, "node") == ["gfa1,sdss-gfa1,tcp://sdss-gfa1:2375,T,F"]
+
+
+async def test_status_no_client_off(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+    only_gfa1: None,
+):
+    actor.nodes["gfa1"].client = None
+    observatory["gfa1"].is_on = False
+    command = await send(actor, "status")
+
+    assert command.status.did_succeed
+    assert get(actor, "text") == ['"Node sdss-gfa1 is not pinging back."']
+    assert get(actor, "node") == ["gfa1,sdss-gfa1,tcp://sdss-gfa1:2375,F,F"]
+
+
+@at_lco
+async def test_status_ping_lco(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+    only_gfa1: None,
+):
+    """The timeout is 0.6 seconds, but `ping` may only accept integers at LCO."""
+
+    await send(actor, "status")
+    assert observatory.shell == ["ping -c 1 -w 1 sdss-gfa1"]
+
+    observatory["gfa1"].is_on = False
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    await send(actor, "status")
+    assert loop.time() - start == pytest.approx(0.6, abs=0.1)
 
 
 @pytest.mark.parametrize(
@@ -212,13 +246,21 @@ async def test_enable_new_node(actor: MockedActor):
     assert node.daemon_addr == "tcp://sdss-fvc:2375"
 
 
-@pytest.mark.parametrize("command_string", ["reconnect -n fvc", "talk -n fvc status"])
-async def test_use_new_node(actor: MockedActor, command_string: str):
-    actor.nodes.pop("fvc")
-    actor.flicameras.pop("fvc")
+async def test_use_new_node(actor: MockedActor):
+    """A node that was not in ``enabled_nodes`` can be used after enabling it."""
 
+    del actor.nodes["fvc"], actor.flicameras["fvc"]
     await send(actor, "enable fvc")
-    command = await send(actor, command_string)
+
+    # It is not connected until the first reconnect.
+    command = await send(actor, "talk -n fvc status")
+    assert command.status.did_fail
+    assert get(actor, "text") == ['"Failed connecting to fvc."']
+
+    command = await send(actor, "reconnect -n fvc")
+    assert command.status.did_succeed
+
+    command = await send(actor, "talk -n fvc status")
     assert command.status.did_succeed
 
 
@@ -415,14 +457,18 @@ async def test_reconnect_container_crashes(
     actor: MockedActor,
     observatory: SimulatedObservatory,
 ):
-    """It is reported, but the command does not fail."""
+    """It is reported and the command fails, but the others reconnect."""
 
     observatory["gfa1"].docker.containers_crash = True
-    command = await send(actor, "reconnect -n gfa1")
+    command = await send(actor, "reconnect -n gfa1,gfa2")
 
-    assert command.status.did_succeed
-    assert get(actor, "error") == ['"gfa1: container is not running"']
+    assert command.status.did_fail
+    assert get(actor, "error") == [
+        '"gfa1: container is not running"',
+        '"Failed to reconnect one or more nodes."',
+    ]
     assert actor.flicameras["gfa1"].is_connected() is False
+    assert actor.flicameras["gfa2"].is_connected()
 
 
 async def test_reconnect_camera_not_available(
@@ -470,19 +516,26 @@ async def test_reconnect_not_connected(
         pass
 
     monkeypatch.setattr(actor.flicameras["gfa1"], "restart", restart)
-    await send(actor, "reconnect -n gfa1")
+    command = await send(actor, "reconnect -n gfa1")
 
+    assert command.status.did_fail
     assert get(actor, "text")[-1] == '"gfa1: failed to connect to device."'
 
 
-async def test_reconnect_no_nodes(actor: MockedActor):
-    """If the name is wrong nothing happens, and the command does not fail."""
+@pytest.mark.parametrize("options", ["-n bad", "-c bad", "-n gfa1"])
+async def test_reconnect_no_nodes(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+    options: str,
+):
+    """The command fails if the name is wrong or the node is disabled."""
 
-    command = await send(actor, "reconnect -n bad")
-    assert command.status.did_succeed
-    assert get(actor, "text") == [
-        '"Waiting 5 seconds before reconnecting the devices ..."'
-    ]
+    actor.nodes["gfa1"].enabled = False
+    command = await send(actor, f"reconnect {options}")
+
+    assert command.status.did_fail
+    assert get(actor, "error") == ['"No enabled nodes match the selection."']
+    assert all(observatory[name].docker.log == [] for name in NAMES)
 
 
 # reboot
@@ -641,16 +694,36 @@ async def test_reboot_hard_fails(
     actor: MockedActor,
     observatory: SimulatedObservatory,
 ):
-    """Tries to power on the nodes even if it could not power them off."""
+    """Powers on all the nodes, even if one failed, and only then fails."""
 
-    observatory.tron.fail = ["jaeger"]
-    with pytest.warns(match="cannot modify a done command"):
-        command = await send(actor, "reboot --hard -n gfa1")
-        await asyncio.sleep(60)
+    observatory.tron.fail = ["jaeger power off nuc1"]
+    command = await send(actor, "reboot --hard -n gfa1,gfa2")
 
     assert command.status.did_fail
-    assert get(actor, "error")[0].startswith('"Failed commanding power cycling.')
-    assert len(observatory.tron.sent) == 2
+    assert set(observatory.tron.sent[:2]) == {
+        "jaeger power off nuc1",
+        "jaeger power off nuc2",
+    }
+    assert set(observatory.tron.sent[2:]) == {
+        "jaeger power on nuc1",
+        "jaeger power on nuc2",
+    }
+
+    errors = get(actor, "error")
+    assert errors[0] == '"Failed powering off gfa1."'
+    assert errors[1].startswith('"Failed commanding power cycling.')
+    assert len(errors) == 2
+
+
+async def test_reboot_hard_power_on_fails(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+):
+    observatory.tron.fail = ["jaeger power on"]
+    command = await send(actor, "reboot --hard -n gfa1")
+
+    assert command.status.did_fail
+    assert get(actor, "error")[0] == '"Failed powering on gfa1."'
 
 
 # talk
@@ -715,17 +788,45 @@ async def test_talk_camera_fails(
     actor: MockedActor,
     observatory: SimulatedObservatory,
 ):
-    """It is reported as a warning, but the command does not fail."""
+    """If only some cameras fail `cherno` must continue guiding with the others."""
 
     replies = [(">", {}), ("f", {"error": "Exposure failed"})]
-    observatory["gfa1"].camera.replies["expose"] = replies
+    for name in GFAS[:-1]:
+        observatory[name].camera.replies["expose"] = replies
+    data = {"filename": {"camera": "gfa6", "filename": "/data/gfa6.fits"}}
+    observatory["gfa6"].camera.replies["expose"] = [("i", data), (":", {})]
 
     command = await send(actor, "talk -c gfa expose 1")
     assert command.status.did_succeed
 
-    assert get(actor, "error") == ['gfa1,"Exposure failed"']
-    assert get_codes(actor, "error") == ["w"]
-    assert get(actor, "filename_bundle") == []
+    errors = [f'{name},"Exposure failed"' for name in GFAS[:-1]]
+    assert sorted(get(actor, "error")) == errors
+    assert set(get_codes(actor, "error")) == {"w"}
+    assert get(actor, "filename_bundle") == ["/data/gfa6.fits"]
+
+
+@pytest.mark.parametrize("names", ["fvc", "gfa1,gfa2"])
+async def test_talk_all_fail(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+    names: str,
+):
+    """`jaeger` must know that the FVC exposure failed."""
+
+    replies = [(">", {}), ("f", {"error": "Exposure failed"})]
+    for name in names.split(","):
+        observatory[name].camera.replies["expose"] = replies
+
+    command = await send(actor, f"talk -n {names} expose 1")
+
+    assert command.status.did_fail
+    assert get(actor, "error")[-1] == '"The command did not succeed in any camera."'
+    assert get_codes(actor, "error")[-1] == "f"
+
+
+async def test_talk_no_cameras(actor: MockedActor):
+    command = await send(actor, "talk -n bad status")
+    assert command.status.did_fail
 
 
 async def test_talk_not_connected(
@@ -772,7 +873,8 @@ async def test_talk_disconnects(actor: MockedActor, observatory: SimulatedObserv
 
     # It is known that the camera is not connected.
     actor.mock_replies.clear()
-    await send(actor, "talk -n gfa1 status")
+    command = await send(actor, "talk -n gfa1 status")
+    assert command.status.did_fail
     assert get(actor, "text") == ['"Failed connecting to gfa1."']
 
 

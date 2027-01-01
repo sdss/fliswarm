@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -176,7 +177,8 @@ class Node:
         if observatory == "APO":
             ping_cmd = f"ping -c 1 -W {timeout} {self.addr}"
         else:
-            ping_cmd = f"ping -c 1 -w {timeout} {self.addr}"
+            # Some versions only accept integers. wait_for() sets the actual timeout.
+            ping_cmd = f"ping -c 1 -w {math.ceil(timeout)} {self.addr}"
 
         try:
             ping = await asyncio.wait_for(
@@ -231,10 +233,8 @@ class Node:
 
         config = command.actor.config
 
-        if not self.client:
-            command.warning(f"Node {self.addr} has no client.")
-            return
-
+        # The client does not exist if the node was off when the actor started. In that
+        # case client_alive() is false.
         if not (await self.ping(timeout=config["ping_timeout"])):
             command.warning(text=f"Node {self.addr} is not pinging back.")
             command.info(node=status)
@@ -250,6 +250,8 @@ class Node:
             if self.client:
                 self.client.close()
             return
+
+        assert self.client
 
         status[4] = True
         command.info(node=status)

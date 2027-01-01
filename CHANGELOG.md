@@ -21,6 +21,13 @@
 * Report when a running container is removed, and remove also other containers that use the same image when it comes from a registry.
 * Nodes that are not in `enabled_nodes` can be used after enabling them.
 * Allow selecting nodes with `--category` if some of them do not have a category.
+* Report the failures of the commands:
+  * `talk` fails if the command does not succeed in any of the cameras. If only some of them fail it still succeeds, so that guiding continues with the others.
+  * `reconnect` fails if a container is not running afterwards, if a camera does not connect, or if no enabled node matches the selection.
+  * `reboot --hard` still powers on all the nodes if it could not power off some of them, but fails only at the end, and reports which nodes failed.
+* `status` outputs the `node` keyword also for the nodes that were off when the actor started.
+* Use an integer for the timeout of `ping` at LCO, since some versions do not accept decimals.
+* Fix the help of `reconnect --force`. The option recreates the volumes, and the containers are always recreated.
 * Fix the example of the configuration file and the commands in the documentation.
 
 ### ⚙️ Engineering
