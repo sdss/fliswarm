@@ -17,7 +17,6 @@ import pytest
 from fliswarm import __version__
 
 from .helpers import at_both, at_lco
-from .markers import bug
 
 
 if TYPE_CHECKING:
@@ -111,7 +110,6 @@ async def test_start_node_off(
     assert "gfa1" in new_actor.flicameras
 
 
-@bug("the actor does not start if a node is on but its Docker daemon is not running")
 @pytest.mark.parametrize("state", ["down", "hung"])
 async def test_start_docker_not_available(
     new_actor: FLISwarmActor,
@@ -121,6 +119,7 @@ async def test_start_docker_not_available(
     observatory["gfa1"].docker.state = state
     await new_actor.start()
 
+    assert new_actor.nodes["gfa1"].client is None
     assert new_actor.nodes["gfa2"].client is not None
 
 

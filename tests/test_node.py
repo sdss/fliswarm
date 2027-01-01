@@ -75,6 +75,17 @@ async def test_connect_off(remote: SimulatedNode):
     assert await node.is_container_running("flicamera-gfa1") is False
 
 
+@pytest.mark.parametrize("state", ["down", "hung"])
+async def test_connect_docker_not_available(remote: SimulatedNode, state: str):
+    node = Node("gfa1", "sdss-gfa1")
+    remote.docker.state = state
+
+    with pytest.raises(ConnectionError, match="Docker daemon on node sdss-gfa1"):
+        await node.connect()
+
+    assert node.client is None
+
+
 async def test_connected_disabled(node: Node):
     node.enabled = False
     assert await node.connected() is False

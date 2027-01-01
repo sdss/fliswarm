@@ -141,21 +141,38 @@ async def reconnect(
         if device.is_connected():
             await device.stop()
 
-    results = await asyncio.gather(*[reconnect_node(node) for node in c_nodes])
-    if not all(results):
-        return command.fail(error="Failed to reconnect one or more nodes.")
+    results = await asyncio.gather(
+        *[reconnect_node(node) for node in c_nodes],
+        return_exceptions=True,
+    )
 
-    command.info(text="Waiting 5 seconds before reconnecting the devices ...")
-    await asyncio.sleep(5)
+    # A node that fails must not prevent the others from reconnecting.
+    reconnected: list[Node] = []
+    for node, result in zip(c_nodes, results):
+        if isinstance(result, BaseException):
+            command.error(error=f"{node.name}: failed to reconnect: {result}")
+        elif result:
+            reconnected.append(node)
 
-    for node in c_nodes:
+    failed = len(reconnected) < len(c_nodes)
+
+    if len(reconnected) > 0 or not failed:
+        command.info(text="Waiting 5 seconds before reconnecting the devices ...")
+        await asyncio.sleep(5)
+
+    for node in reconnected:
         container_name = config["container_name"] + f"-{node.name}"
         if not (await node.is_container_running(container_name)):
             command.error(error=f"{node.name}: container is not running")
             continue
 
         device = command.actor.flicameras[node.name]
-        await device.restart()
+        try:
+            await device.restart()
+        except Exception as err:
+            command.warning(text=f"{node.name}: failed to connect to device: {err}")
+            failed = True
+            continue
 
         if device.is_connected():
             port = device.port
@@ -163,6 +180,9 @@ async def reconnect(
             command.debug(text=f"{node.name}: reconnected to device on port {port}.")
         else:
             command.warning(text=f"{node.name}: failed to connect to device.")
+
+    if failed:
+        return command.fail(error="Failed to reconnect one or more nodes.")
 
     command.finish()
 

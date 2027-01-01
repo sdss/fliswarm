@@ -11,6 +11,9 @@
 * Fix the `reboot` command:
   * `reboot --hard` uses the current `jaeger` commands, and switches the computers of `gfa6` and the FVC instead of their cameras. Configuration files outside the package need the same changes in the `power` sections.
   * `reboot` always finishes, does not report an error when the SSH command succeeds, and uses `reboot_command` from the configuration file.
+* A node that fails does not affect the others:
+  * The actor starts if a node is on but its Docker daemon is not running.
+  * `reconnect` connects to all the other cameras if a node or a camera fails. The command still fails.
 
 ### ⚙️ Engineering
 

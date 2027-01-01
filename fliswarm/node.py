@@ -75,12 +75,24 @@ class Node:
         return await self.loop.run_in_executor(None, partial(fn, *args, **kwargs))
 
     async def connect(self):
-        """Connects to the Docker client on the remote node."""
+        """Connects to the Docker client on the remote node.
+
+        Raises a `ConnectionError` if the node or its Docker daemon do not respond.
+        """
 
         if not await self.ping():
             raise ConnectionError(f"Node {self.addr} is not responding.")
 
-        self.client = await self._run(DockerClient, self.daemon_addr, timeout=3)
+        # The client connects to the daemon when it is created.
+        try:
+            self.client = await self._run(DockerClient, self.daemon_addr, timeout=3)
+        except (
+            docker.errors.DockerException,
+            requests.exceptions.RequestException,
+        ) as err:
+            raise ConnectionError(
+                f"The Docker daemon on node {self.addr} is not responding."
+            ) from err
 
     async def client_alive(self) -> bool:
         """Checks whether the Docker client is connected and pinging."""

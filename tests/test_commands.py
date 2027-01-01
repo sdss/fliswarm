@@ -347,7 +347,6 @@ async def test_reconnect_ping_fails_later(
     assert get(actor, "error") == ['"Failed to reconnect one or more nodes."']
 
 
-@bug("an unhelpful error is output if the Docker daemon is not running")
 async def test_reconnect_docker_not_available(
     actor: MockedActor,
     observatory: SimulatedObservatory,
@@ -359,7 +358,6 @@ async def test_reconnect_docker_not_available(
     assert "the Docker daemon is not running" in get(actor, "text")[0]
 
 
-@bug("if a node fails to reconnect the devices of the others stay disconnected")
 async def test_reconnect_one_fails(
     actor: MockedActor,
     observatory: SimulatedObservatory,
@@ -386,7 +384,6 @@ async def test_reconnect_container_crashes(
     assert actor.flicameras["gfa1"].is_connected() is False
 
 
-@bug("reconnect stops at the first camera to which it cannot connect")
 async def test_reconnect_camera_not_available(
     actor: MockedActor,
     observatory: SimulatedObservatory,
@@ -394,10 +391,34 @@ async def test_reconnect_camera_not_available(
     # Two of them since the order of the nodes is not defined.
     for name in ["gfa1", "gfa2"]:
         observatory[name].camera.accepts_connections = False
-    await send(actor, "reconnect")
+    command = await send(actor, "reconnect")
+    assert command.status.did_fail
 
+    text = "failed to connect to device: Connection refused."
     for name in ["gfa1", "gfa2"]:
-        assert f'"{name}: failed to connect to device."' in get(actor, "text")
+        assert f'"{name}: {text}"' in get(actor, "text")
+
+    disconnected = [nn for nn, dd in actor.flicameras.items() if not dd.is_connected()]
+    assert disconnected == ["gfa1", "gfa2"]
+
+
+async def test_reconnect_docker_error(
+    actor: MockedActor,
+    observatory: SimulatedObservatory,
+):
+    """An unexpected error in a node does not affect the others."""
+
+    observatory["gfa1"].docker.add_container("other", volumes=["data"], image="other")
+    command = await send(actor, "reconnect --force")
+
+    assert command.status.did_fail
+    assert get(actor, "error") == [
+        '"gfa1: failed to reconnect: Volume data is in use."',
+        '"Failed to reconnect one or more nodes."',
+    ]
+
+    disconnected = [nn for nn, dd in actor.flicameras.items() if not dd.is_connected()]
+    assert disconnected == ["gfa1"]
 
 
 async def test_reconnect_not_connected(
