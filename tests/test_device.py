@@ -17,7 +17,6 @@ import pytest
 from clu import Command, CommandStatus
 
 from .helpers import get, get_codes
-from .markers import bug
 
 
 if TYPE_CHECKING:
@@ -237,9 +236,86 @@ async def test_restart_fails(device: FlicameraDevice, camera: SimulatedCamera):
     assert device.is_connected() is False
 
 
-@bug("the device is still considered connected after the camera disconnects")
 async def test_camera_disconnects(device: FlicameraDevice, camera: SimulatedCamera):
     camera.disconnect()
     await asyncio.sleep(1)
 
     assert device.is_connected() is False
+
+    await device.restart()
+    assert device.is_connected()
+
+
+@pytest.mark.parametrize("method", ["stop", "restart"])
+async def test_stop_running_commands(
+    device: FlicameraDevice,
+    camera: SimulatedCamera,
+    parent: Command,
+    actor: MockedActor,
+    method: str,
+):
+    """The commands that are running fail when the connection is closed."""
+
+    camera.replies["expose"] = [(">", {})]
+    command = device.send_message(parent, "expose 1")
+    await asyncio.sleep(1)
+
+    await getattr(device, method)()
+    await asyncio.wait_for(command, 1)
+
+    assert command.status.did_fail
+    assert not parent.status.is_done
+    assert device.running_commands == {}
+    assert get(actor, "error") == ['gfa1,"The camera disconnected before replying."']
+
+    # The new connection works and the ID can be used again.
+    if method == "restart":
+        command = await device.send_message(parent, "status")
+        assert command.status.did_succeed
+        assert command.command_id == 1
+
+
+async def test_listener_error(
+    device: FlicameraDevice,
+    camera: SimulatedCamera,
+    parent: Command,
+):
+    """The connection fails, for example because the node was powered off."""
+
+    camera.replies["expose"] = [(">", {})]
+    command = device.send_message(parent, "expose 1")
+
+    camera.connections[0].reader.set_exception(ConnectionResetError())
+    await asyncio.wait_for(command, 1)
+
+    assert command.status.did_fail
+    assert device.is_connected() is False
+
+    await device.restart()
+    assert device.is_connected()
+
+
+async def test_old_connection_ends(
+    device: FlicameraDevice,
+    camera: SimulatedCamera,
+    parent: Command,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The end of a previous connection does not affect the commands in the new one."""
+
+    async def wait_closed():
+        raise ConnectionResetError()
+
+    # Because of the error the listener is not cancelled.
+    old = camera.connections[0]
+    monkeypatch.setattr(old, "wait_closed", wait_closed)
+    await device.restart()
+
+    camera.replies["expose"] = [(">", {})]
+    command = device.send_message(parent, "expose 1")
+
+    old.reader.feed_eof()
+    await asyncio.sleep(1)
+
+    assert device.is_connected()
+    assert device.running_commands == {1: command}

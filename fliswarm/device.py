@@ -8,8 +8,9 @@
 
 import asyncio
 import json
+from functools import partial
 
-from typing import TYPE_CHECKING, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from clu import Command
 from clu.device import Device
@@ -42,6 +43,45 @@ class FlicameraDevice(Device):
         self.running_commands: Dict[int, Command] = {}
 
         super().__init__(host, port)
+
+    async def start(self):
+        """Opens the connection and starts the listener."""
+
+        # In case the previous connection did not close cleanly.
+        self._fail_running_commands()
+
+        await super().start()
+
+        # The listener ends when the camera closes the connection or with stop().
+        assert self.listener
+        self.listener.add_done_callback(partial(self._on_disconnect, self._client))
+
+        return self
+
+    def _on_disconnect(self, client: Any, listener: asyncio.Task):
+        """Closes our side of the connection and fails the running commands."""
+
+        # Retrieve the exception, if any, or asyncio will complain.
+        if not listener.cancelled():
+            listener.exception()
+
+        # Without this is_connected() would still be true.
+        client.writer.close()
+
+        # Ignore a previous connection if there is already a new one.
+        if client is self._client:
+            self._fail_running_commands()
+
+    def _fail_running_commands(self):
+        """Fails the commands that will not receive more replies."""
+
+        for command_id, dev_command in list(self.running_commands.items()):
+            self.running_commands.pop(command_id)
+            self.id_pool.put(command_id)
+
+            if not dev_command.status.is_done:
+                error = [self.name, "The camera disconnected before replying."]
+                dev_command.set_status(CommandStatus.FAILED, {"error": error})
 
     async def restart(self):
         """Restart the connection."""

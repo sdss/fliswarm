@@ -715,15 +715,24 @@ async def test_talk_exception(actor: MockedActor, observatory: SimulatedObservat
     assert get(actor, "error") == ['"Failed sending command to gfa1: An error"']
 
 
-@bug("talk never finishes if a camera disconnects before replying")
 async def test_talk_disconnects(actor: MockedActor, observatory: SimulatedObservatory):
     observatory["gfa1"].camera.replies["expose"] = [(">", {})]
 
     loop = asyncio.get_running_loop()
     loop.call_later(10, observatory["gfa1"].camera.disconnect)
 
-    command = await send(actor, "talk -n gfa1 expose 100")
-    assert command.status.is_done
+    data = {"filename": {"camera": "gfa2", "filename": "/data/gfa2.fits"}}
+    observatory["gfa2"].camera.replies["expose"] = [("i", data), (":", {})]
+
+    command = await send(actor, "talk -n gfa1,gfa2 expose 100")
+    assert command.status.did_succeed
+    assert get(actor, "error") == ['gfa1,"The camera disconnected before replying."']
+    assert get(actor, "filename_bundle") == ["/data/gfa2.fits"]
+
+    # It is known that the camera is not connected.
+    actor.mock_replies.clear()
+    await send(actor, "talk -n gfa1 status")
+    assert get(actor, "text") == ['"Failed connecting to gfa1."']
 
 
 # simulate

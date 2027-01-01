@@ -14,6 +14,7 @@
 * A node that fails does not affect the others:
   * The actor starts if a node is on but its Docker daemon is not running.
   * `reconnect` connects to all the other cameras if a node or a camera fails. The command still fails.
+* Handle cameras that disconnect. `talk` finishes, reporting an error for that camera, instead of waiting forever, and the device is not considered connected any more.
 
 ### ⚙️ Engineering
 
