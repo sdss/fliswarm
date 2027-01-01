@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+### ⚙️ Engineering
+
+* Update `uv_build` to 0.14, which does not use the GNU-style tar headers deprecated by PyPI in the source distribution.
+
 ## 0.8.0 - January 1, 2027
 
 ### 💥 Breaking changes
