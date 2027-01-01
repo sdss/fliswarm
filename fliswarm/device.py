@@ -133,7 +133,7 @@ class FlicameraDevice(Device):
             dev_command.set_status(status, silent=True)
 
             # If the command is done, return the command_id to the pool.
-            if dev_command.status.is_done:  # type: ignore
+            if dev_command.status.is_done:
                 self.running_commands.pop(command_id)
                 self.id_pool.put(command_id)
 

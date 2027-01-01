@@ -1,6 +1,6 @@
 # fliswarm
 
-![Versions](https://img.shields.io/badge/python->3.10-blue)
+![Versions](https://img.shields.io/badge/python-≥3.12-blue)
 [![Documentation Status](https://readthedocs.org/projects/sdss-fliswarm/badge/?version=latest)](https://sdss-fliswarm.readthedocs.io/en/latest/?badge=latest)
 [![Test stastus](https://github.com/sdss/fliswarm/actions/workflows/test.yml/badge.svg)](https://github.com/sdss/fliswarm/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/sdss/fliswarm/branch/main/graph/badge.svg)](https://codecov.io/gh/sdss/fliswarm)

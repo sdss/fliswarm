@@ -3,49 +3,56 @@ name: Test
 on:
   push:
     branches: [main]
-    paths-ignore:
+    paths-ignore: &paths-ignore
+      - '**.md'
       - 'docs/**'
+      - '.github/workflows/lint.yml'
+      - '.github/workflows/release.yml'
+      - '.gitignore'
+      - 'CODEOWNERS'
+      - 'noxfile.py'
+      - 'readthedocs.yml'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
+    paths-ignore: *paths-ignore
+
+permissions:
+  contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: Test
 
-    env:
-      OBSERVATORY: APO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.12', '3.13', '3.14', '3.15']
+
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
-      - uses: actions/checkout@v5
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python-version }}
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
-      - name: Install dependencies
+      - name: Install package
         run: |
-          uv sync --no-dev --frozen
+          uv sync --locked --no-dev --group test
 
       - name: Test with pytest
         run: |
-          uv pip install pytest pytest-mock pytest-asyncio pytest-cov
-          uv run pytest
+          uv run --no-sync pytest
 
+      # Codecov requires the CODECOV_TOKEN secret, which is not set.
       # - name: Upload coverage to Codecov
-      #   uses: codecov/codecov-action@v5
+      #   uses: codecov/codecov-action@v7
       #   with:
       #     token: ${{ secrets.CODECOV_TOKEN }}
       #     files: ./coverage.xml

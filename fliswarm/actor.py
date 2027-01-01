@@ -10,7 +10,6 @@ import os
 
 from typing import TypeVar
 
-from clu import BaseActor
 from clu.legacy import LegacyActor
 
 from . import __version__
@@ -66,8 +65,14 @@ class FLISwarmActor(LegacyActor):
             except ConnectionError:
                 pass
 
-    async def start(self) -> BaseActor:
-        """Starts the actor."""
+    async def start(self: T, get_keys: bool = True, start_nubs: bool = True) -> T:
+        """Starts the actor.
+
+        Parameters
+        ----------
+        get_keys, start_nubs
+            See `clu.legacy.actor.BaseLegacyActor.start`.
+        """
 
         await self.connect_nodes()
 
@@ -90,7 +95,7 @@ class FLISwarmActor(LegacyActor):
 
         self.parser_args = [self.nodes]
 
-        return await super().start()
+        return await super().start(get_keys=get_keys, start_nubs=start_nubs)
 
     def get_container_name(self, node: Node):
         """Returns the name of the container for a node."""

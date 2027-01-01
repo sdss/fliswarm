@@ -1,5 +1,24 @@
 # Changelog
 
+## Next release
+
+### 💥 Breaking changes
+
+* [#5](https://github.com/sdss/fliswarm/pull/5): Require Python 3.12 or later.
+
+### ⚙️ Engineering
+
+* [#5](https://github.com/sdss/fliswarm/pull/5): Prepare the repository for AI-assisted development.
+  * Add `AGENTS.md` with instructions for developers and AI agents.
+  * Check the types with `ty` in CI.
+  * Add a test suite that runs the actor against simulated nodes, including tests for the known bugs.
+  * Update the workflows, which now use the versions in the lockfile.
+  * Split the development dependencies in the groups `dev`, `docs`, and `test`.
+  * Add the project links to the package metadata.
+  * Use the same structure for all the releases in the changelog.
+  * Update the lockfile to the latest versions of the dependencies.
+  * Support Python 3.15.
+
 ## 0.7.0 - August 17, 2026
 
 ### ✨ Improved
@@ -11,17 +30,15 @@
 
 * Support different flavours of `ping` at APO and LCO.
 
-
 ## 0.6.1 - November 1, 2025
 
 ### ✨ Improved
 
 * Allow multiple retries when reconnecting a device.
 
-
 ## 0.6.0 - July 29, 2025
 
-### 🔥 Breaking Changes
+### 💥 Breaking changes
 
 * Require Python 3.10 or later.
 
@@ -30,7 +47,6 @@
 * Use `uv` for package management.
 * Support Python 3.13.
 * Update workflows.
-
 
 ## 0.5.0 - December 22, 2023
 
@@ -43,25 +59,19 @@
 * Support 3.12.
 * Lint using `ruff`.
 
-
 ## 0.4.0 - December 24, 2022
 
 ### ✨ Improved
 
 * Bind `/dev/bus/usb` in the container, which ensures the camera can be connected without having to restart the container.
 * Increase CPU and memory allocation in the container.
-
-### 🏷️ Changed
-
 * APO now mounts `/data` from `sdss5-hub`.
-
 
 ## 0.3.1 - September 11, 2022
 
-### 🏷️ Changed
+### ✨ Improved
 
 * Re-enabled GFA1 and 6 for APO.
-
 
 ## 0.3.0 - June 10, 2022
 
@@ -71,18 +81,20 @@
 * Allow to force enabling a node that's not in `enabled_nodes`.
 * Add cameras and nodes for LCO.
 
-### 🏷️ Changed
+### ✨ Improved
 
 * Disabled GFA1 and 6 for APO.
 * Use `nfsvers=4` for `/data` volume.
-* Some engineering improvements.
 
+### ⚙️ Engineering
+
+* Some engineering improvements.
 
 ## 0.2.0 - December 14, 2021
 
 ### 🚀 New
 
-* [#1](https://github.com/sdss/fliswarm/issues/1) Implement NUC reboot commands.
+* [#1](https://github.com/sdss/fliswarm/issues/1): Implement NUC reboot commands.
 
 ### ✨ Improved
 
@@ -91,7 +103,6 @@
 * Add option to start `fliswarm` with only certain nodes from the CLI.
 * Run containers with `network="host"` to allow instances of FLIcamera access to Tron.
 * Initial operations testing at APO.
-
 
 ## 0.1.0 - November 11, 2020
 
