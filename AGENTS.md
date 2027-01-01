@@ -17,7 +17,11 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - `fliswarm/device.py` — The `FlicameraDevice` class: TCP connection to a `flicamera` actor, which uses the CLU JSON protocol. It matches the replies with the command that originated them and adds the name of the camera as the first value of each keyword.
 - `fliswarm/tools.py` — Helpers: selection of nodes, pool of command IDs, and subprocesses.
 - `fliswarm/etc/fliswarm.yaml` — Configuration file, for both observatories.
-- `tests/` — `pytest` tests.
+- `tests/` — `pytest` tests, one module per module of the package. They run the real code of `fliswarm` and CLU against simulated nodes.
+  - `simulation.py` — The simulated nodes (`SimulatedNode`), with their Docker daemon and `flicamera` actor, Tron, and the event loop with simulated time (`SimulatedLoop`).
+  - `conftest.py` — The fixtures that connect `fliswarm` to the simulation and that block the network and the subprocesses.
+  - `helpers.py` — Functions to send commands to the actor and to read the replies, and the decorators `at_lco` and `at_both`.
+  - `markers.py` — `bug("reason")` marks a test that describes the correct behaviour but that fails due to a known bug.
 - `docs/sphinx/` — Sphinx documentation.
 - `pyproject.toml` — Package configuration, dependencies, and `ruff`, `ty`, and `pytest` settings. Dependencies are managed with `uv` (`uv.lock`).
 
@@ -36,7 +40,8 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - Avoid unrelated refactors or broad cleanup in the same patch.
 - Add or update tests for any bug fix or feature change that affects runtime behaviour. Tests must not require Docker, Tron, or access to the network.
 - New and changed code should aim for full test coverage. This is not a blocking requirement, but uncovered lines in a change should be the exception, and the overall coverage should not decrease.
-- Keep tests fast and independent of each other. Mock long waits.
+- Keep tests fast and independent of each other.
+- When fixing a bug that has a test marked with `bug()`, remove the mark. The mark is strict, so the test fails if the bug is fixed and the mark remains. The other tests describe the current behaviour: if a change breaks one, decide whether the change in behaviour is intended, and call it out.
 - The tests follow the same formatting, linting, and type checking rules as the package, locally and in CI.
 - Match the surrounding style and naming conventions of the file being edited.
 - New Python files start with the same header as the existing files, followed by `from __future__ import annotations`.
@@ -86,9 +91,18 @@ Run the smallest relevant validation for the scope of the change. Typical comman
 - `uv run ty check`
 - `uv run --group docs sphinx-build -b html docs/sphinx docs/sphinx/_build/html` (if the documentation changed)
 
-`ty` also checks `docs/` and `noxfile.py`, so install all the groups first with `uv sync --all-groups`. The tests need `$OBSERVATORY` to be set to `APO` or `LCO`.
+`ty` also checks `docs/` and `noxfile.py`, so install all the groups first with `uv sync --all-groups`.
 
 If a `ty` diagnostic cannot be fixed, silence it on that line with `# ty: ignore[<rule>]` and a comment explaining why.
+
+### How the tests work
+
+- The `observatory` fixture, which all the tests use, has the simulated nodes. Use it to change their state (`observatory["gfa1"].is_on = False`, `.docker.state = "down"`, `.camera.accepts_connections = False`), to define the replies of a camera (`.camera.replies["expose"] = [(">", {}), (":", {})]`), and to check what happened (`.docker.log`, `.camera.received`, `observatory.shell`, `observatory.tron.sent`).
+- The `actor` fixture is a running actor connected to all the cameras, with the configuration file of the package. `new_actor` is the same but not started. Send commands with `await send(actor, "status")` and read the values of a keyword with `get(actor, "node")`.
+- The tests run at APO by default. Use `@at_lco` or `@at_both` to change it. `$OBSERVATORY` is not needed.
+- Waiting takes no real time: when there is nothing to run, the event loop jumps to the next event. Use `asyncio.sleep()` in the tests to let the time pass.
+- The simulated Docker daemon has only what `fliswarm` uses, and follows the behaviour of the real one (for example, the image in the `ancestor` filter needs the registry). If the code starts using something else, add it there.
+- List the known bugs with `uv run pytest -rx`, and see why they fail with `uv run pytest --runxfail`.
 
 ## Before finishing
 

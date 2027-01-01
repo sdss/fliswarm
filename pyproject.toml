@@ -88,8 +88,7 @@ filterwarnings = [
 [tool.coverage.run]
 branch = true
 omit = [
-    "*/__init__.py",
-    "*/__main__.py"
+    "*/__init__.py"
 ]
 
 [tool.coverage.report]

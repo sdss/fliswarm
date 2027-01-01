@@ -4,18 +4,20 @@
 
 ### 💥 Breaking changes
 
-* Require Python 3.12 or later.
+* [#5](https://github.com/sdss/fliswarm/pull/5): Require Python 3.12 or later.
 
 ### ⚙️ Engineering
 
-* Add `AGENTS.md` with instructions for developers and AI agents.
-* Check the types with `ty` in CI.
-* Update the workflows, which now use the versions in the lockfile.
-* Split the development dependencies in the groups `dev`, `docs`, and `test`.
-* Add the project links to the package metadata.
-* Use the same structure for all the releases in the changelog.
-* Update the lockfile to the latest versions of the dependencies.
-* Support Python 3.15.
+* [#5](https://github.com/sdss/fliswarm/pull/5): Prepare the repository for AI-assisted development.
+  * Add `AGENTS.md` with instructions for developers and AI agents.
+  * Check the types with `ty` in CI.
+  * Add a test suite that runs the actor against simulated nodes, including tests for the known bugs.
+  * Update the workflows, which now use the versions in the lockfile.
+  * Split the development dependencies in the groups `dev`, `docs`, and `test`.
+  * Add the project links to the package metadata.
+  * Use the same structure for all the releases in the changelog.
+  * Update the lockfile to the latest versions of the dependencies.
+  * Support Python 3.15.
 * Pin `numpy` to allow installing at LCO.
 
 ## 0.7.0 - August 17, 2026
