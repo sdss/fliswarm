@@ -18,7 +18,6 @@
   * Use the same structure for all the releases in the changelog.
   * Update the lockfile to the latest versions of the dependencies.
   * Support Python 3.15.
-* Pin `numpy` to allow installing at LCO.
 
 ## 0.7.0 - August 17, 2026
 

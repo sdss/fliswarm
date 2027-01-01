@@ -36,7 +36,6 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - Do not block the event loop. The Docker client is synchronous: call it with `Node._run`, which uses an executor.
 - The containers run an image from a local registry, so their image name has the registry as a prefix (`sdss-hub:5000/sdss/flicamera:latest`), while `image` in the configuration file does not.
 - The code of CLU matters to understand this package, in particular `clu.device.Device`, `clu.command.Command`, and the parent and child commands. A child command does not finish its parent.
-- `numpy` is not used directly. It is pinned in the dependencies because newer versions cannot be installed at LCO. Do not remove the pin.
 - Avoid unrelated refactors or broad cleanup in the same patch.
 - Add or update tests for any bug fix or feature change that affects runtime behaviour. Tests must not require Docker, Tron, or access to the network.
 - New and changed code should aim for full test coverage. This is not a blocking requirement, but uncovered lines in a change should be the exception, and the overall coverage should not decrease.
